@@ -829,7 +829,8 @@ export const COMMANDER = {
   // §F v2 repair priority by building type (× missing HP). Walls/gates are never repaired — a 20g
   // segment is cheaper to rebuild than to crew; the §G plan re-places destroyed ones.
   REPAIR_PRIORITY: { constructionYard: 5, warFactory: 4, barracks: 4, powerPlant: 4, refinery: 3, lab: 3, defense: 3, other: 2 },
-  SUPPLY_AT_CAP_FRAC: 0.85,
+  SUPPLY_AT_CAP_FRAC: 0.85, // 39 §F of the cap, counting units in the production queues
+  LAB2_BANK: 2000, // 39 §F a second Lab when this much gold sits banked while the only Lab is busy
   EXPAND_PACKAGE: { workers: 2, pillboxes: 1 },
   // §G v4 base planning: a terrain-aware ring wall (engine/commander/basePlan.ts)
   WALL_R_MIN: 9, // smallest ring, in walking tiles from the yard

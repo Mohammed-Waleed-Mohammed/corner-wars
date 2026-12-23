@@ -1,7 +1,8 @@
 // 34 §A the Scholar (was 33 §D) — research by value, as budget requests. Mining research pays back in about a minute, so it
 // comes first; the Resonance Grid is timed against the mines running out; armory upgrades are worth
-// more the bigger the army they multiply; the rest answers what the enemy fields. One research at a
-// time (gold sitting in a Lab queue is gold the army can't use).
+// more the bigger the army they multiply; the rest answers what the enemy fields. One research per
+// Lab at a time (gold sitting in a Lab queue is gold the army can't use); 39 §F a second Lab when gold
+// banks up while the first is busy.
 
 import { BUILDING_STATS, COMMANDER, RESEARCH } from "../../config/constants";
 import type { ResearchKey } from "../../core/types";
@@ -27,8 +28,10 @@ export function techRequests(ctx: Ctx, budget: Budget, D: number): void {
       act: () => { const s = siteFor(ctx, cy, "lab"); if (!s) return false; cmd(ctx, "PLACE_BUILDING", { buildingType: "lab", x: s.x, y: s.y }); return true; },
     });
   }
-  const lab = buildingsOf(state, pid).find((b) => b.buildingType === "lab" && b.buildProgress >= 1);
-  if (!lab || (lab.researchQueue?.length ?? 0) > 0) return;
+  const labs = buildingsOf(state, pid).filter((b) => b.buildingType === "lab" && b.buildProgress >= 1);
+  if (labs.length === 0) return;
+  const idle = labs.filter((b) => (b.researchQueue?.length ?? 0) === 0);
+  const taken = new Set(labs.flatMap((b) => b.researchQueue ?? []));
 
   const techer = cs.personality === "techer";
   const b = cs.beliefs!;
@@ -45,8 +48,10 @@ export function techRequests(ctx: Ctx, budget: Budget, D: number): void {
   const gridTime = state.time >= E.TAP_START_S;
   want("resonanceTapping", gridLate ? 80 : gridTime ? 68 : 55);
   if (countAll(ctx, "resonanceTap") >= 3) want("deepResonance", 58);
-  // logistics: the cap
-  const units = unitsOf(state, pid).length;
+  // logistics: the cap — 39 §F counting what is already in the queues: the research takes 35 s or
+  // more, and units paid for in a queue reach the cap before it lands
+  const queued = buildingsOf(state, pid).reduce((a, b) => a + (b.productionQueue?.length ?? 0), 0);
+  const units = unitsOf(state, pid).length + queued;
   if (units >= unitCap(p) * COMMANDER.SUPPLY_AT_CAP_FRAC) {
     for (const k of ["supply1", "supply2", "supply3"] as ResearchKey[]) if (!isResearched(p, k)) { want(k, 80, "military"); break; }
   }
@@ -71,19 +76,29 @@ export function techRequests(ctx: Ctx, budget: Budget, D: number): void {
   // a chain step inherits the most urgent goal that needs it (Mining II for the Grid, say)
   const best = new Map<ResearchKey, [number, ReqCat]>();
   for (const [goal, prio, cat] of wants) {
-    if (isResearched(p, goal)) continue;
+    if (isResearched(p, goal) || taken.has(goal)) continue;
     const key = firstMissing(p, goal);
+    if (taken.has(key)) continue; // its chain step is under way in a Lab
     const had = best.get(key);
     if (!had || prio > had[0]) best.set(key, [prio, cat]);
   }
-  let used = false;
+  // 39 §F a second Lab: gold banked while the only Lab is busy is research waiting for nothing (a
+  // Boomer sat on 5000 gold at the unit cap while Supply Lines queued behind Resonance Tapping)
+  if (countAll(ctx, "lab") === 1 && idle.length === 0 && p.gold >= COMMANDER.LAB2_BANK && best.size > 0) {
+    budget.add({
+      key: "lab2", cat: "invest", cost: BUILDING_STATS.lab.gold, prio: 60, site: true,
+      act: () => { const s = siteFor(ctx, cy, "lab"); if (!s) return false; cmd(ctx, "PLACE_BUILDING", { buildingType: "lab", x: s.x, y: s.y }); return true; },
+    });
+  }
+  let used = 0;
   for (const [key, [prio, cat]] of best) {
+    if (idle.length === 0) break;
     if (isResearched(p, key) || !hasResearchBuilding(state, pid, key)) continue;
     const d = RESEARCH[key];
     if (d.needsBuilding && !buildingsOf(state, pid).some((x) => x.buildingType === d.needsBuilding && x.buildProgress >= 1)) continue;
     budget.add({
       key: `research:${key}`, cat, cost: d.gold, prio: prio + (techer && cat === "invest" ? 5 : 0),
-      act: () => { if (used) return false; used = true; cmd(ctx, "RESEARCH", { labId: lab.id, upgradeId: key }); return true; },
+      act: () => { if (used >= idle.length) return false; cmd(ctx, "RESEARCH", { labId: idle[used++].id, upgradeId: key }); return true; },
     });
   }
 }

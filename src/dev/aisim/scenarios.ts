@@ -405,6 +405,21 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: "prio.capAhead", title: "39 Supply Lines lands before the cap holds a bank (a busy Lab is no excuse)",
+    make: () => vsIdle(),
+    run: (m) => {
+      // a Boomer banks gold from the opening; on spec 39 it sat at 80/80 on 5000 gold for a minute while
+      // its one Lab ran Mining II and Resonance Tapping ahead of Supply Lines
+      let stuck = 0, first = -1, labs = 0;
+      for (let t = 0; t < 600; t += 1) {
+        m.run(1);
+        labs = Math.max(labs, m.buildings(P0, "lab", true).length);
+        if (m.units(P0).length >= unitCap(m.player(P0)) && m.player(P0).gold >= 1500) { stuck++; if (first < 0) first = m.state.time; }
+      }
+      return res(stuck <= 20, `at the unit cap with ≥ 1500 gold banked for ${stuck} s in 10 min (≤20)${first >= 0 ? `, first at ${first | 0} s` : ""} · Supply Lines ${m.player(P0).upgrades.supplyLines} · ${labs} Lab${labs === 1 ? "" : "s"}`);
+    },
+  },
+  {
     id: "prio.idle", title: "No producer idles with gold while the army is short",
     make: () => vsIdle(),
     run: (m) => {
